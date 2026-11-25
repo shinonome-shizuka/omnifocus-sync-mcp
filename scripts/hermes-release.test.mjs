@@ -22,6 +22,18 @@ test('missed post hook repairs from exact durable terminal owner without OF writ
 test('release revoked binding retains evidence, never invents completion',async t=>{const f=await fixture(t);f.live.tags=['AFK','Multica'];await releaseVerified(f.dir,f.binding,async()=>f.live,'user requested stale session repair');assert.equal(f.binding.phase,'released');assert.equal(f.binding.confirmedEvent,'start');assert.equal(f.binding.release.cause,'revoked_or_inactive');});
 test('live claim cannot be released and uncertain/locked writes cannot be cleared',async t=>{const f=await fixture(t);await assert.rejects(releaseVerified(f.dir,f.binding,async()=>f.live,'release'),/still executable/);f.live.tags=['AFK'];await f.put(f.owner+'.intent',{input:{}});await assert.rejects(releaseVerified(f.dir,f.binding,async()=>f.live,'release'),/uncertain/);assert.equal(f.binding.phase,'active');});
 test('active binding with missing or different ownership fails closed',async t=>{const f=await fixture(t);await assert.rejects(reconcileConfirmed(f.dir,f.binding,async()=>f.live),/matching durable/);await f.put(f.owner,{id:'fake',runId:'other',event:'start'});await assert.rejects(reconcileConfirmed(f.dir,f.binding,async()=>f.live),/matching durable/);});
+test('unconfirmed start with no intent or owner is rejected when fresh Action read has no progress tag',async t=>{
+ const f=await fixture(t),binding={id:'fake',runId:'run',phase:'start_pending',request:{event:'start',arguments:{id:'fake',runId:'run',event:'start'}}};
+ f.live.tags=['AFK'];f.live.available=true;
+ await reconcileConfirmed(f.dir,binding,async()=>structuredClone(f.live));
+ assert.equal(binding.phase,'rejected');assert.equal(binding.confirmedEvent,undefined);assert.match(binding.lastError,/no 进行中 tag/);
+});
+test('unconfirmed start stays pending when the Action still has a progress tag',async t=>{
+ const f=await fixture(t),binding={id:'fake',runId:'run',phase:'start_pending',request:{event:'start',arguments:{id:'fake',runId:'run',event:'start'}}};
+ f.live.tags=['AFK','进行中'];
+ await assert.rejects(reconcileConfirmed(f.dir,binding,async()=>structuredClone(f.live)),/operator review required/);
+ assert.equal(binding.phase,'start_pending');
+});
 test('discovery and OF diagnostics available, generic execution bridge not blanket allowed',()=>{for(const name of ['tool_search','tool_describe','mcp_omnifocus_of_get_task','mcp_omnifocus_of_list_tags'])assert.equal(recoveryTool(name),true);for(const name of ['tool_call','terminal','mcp_omnifocus_of_edit_task','mcp_other_write'])assert.equal(recoveryTool(name),false);});
 test('real Hermes wrapper unwedges rejected claim, reconciles missed delivery, fences released run',async t=>{
  const f=await fixture(t),file='sessions/'+hash('hermes:session')+'.json';

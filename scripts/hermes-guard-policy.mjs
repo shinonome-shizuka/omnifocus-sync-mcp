@@ -24,6 +24,17 @@ export async function reconcileConfirmed(root,b,readLive){
   if(recovery.request.event==='start'){b.phase='rejected';b.lastError='Explicitly discarded unchanged unwritten start';b.updatedAt=new Date().toISOString();return;}
   if(evidence?.id===b.id&&evidence.runId===b.runId&&evidence.event==='start'){assertExecutable(await readLive(b.id),b.id);b.phase='active';b.confirmedEvent='start';b.updatedAt=new Date().toISOString();return;}
  }
+ if(b.phase==='start_pending'&&b.mode!=='monitor'&&b.request?.event==='start'&&b.request?.arguments?.id===b.id&&b.request?.arguments?.runId===b.runId&&b.request?.arguments?.event==='start'&&!(evidence?.id===b.id&&evidence?.runId===b.runId)){
+  const live=await readLive(b.id);
+  if(live?.id!==b.id)throw Error('Action identity mismatch while reconciling unconfirmed start');
+  const tags=(live.tags||[]).map(n=>n.replace(/^[^\p{L}\p{N}]+/u,'').trim());
+  if(tags.includes('进行中'))throw Error('Unconfirmed start has no matching owner but Action still has 进行中; operator review required');
+  b.phase='rejected';
+  b.lastError='Start was not committed: no matching intent/owner and live Action has no 进行中 tag';
+  b.confirmationSource='no matching lifecycle intent/owner; fresh Action read has no 进行中 tag';
+  b.updatedAt=new Date().toISOString();
+  return;
+ }
  if(evidence?.id!==b.id||evidence?.runId!==b.runId){if(b.phase==='active')throw Error('Active session has no matching durable owner; inspect and release stale binding before executing');return;}
  if(['done','needs_human','monitor_checked'].includes(evidence.event)){
   b.phase=evidence.event==='monitor_checked'?'released':'handed_off';b.confirmedEvent=evidence.event;b.confirmedAt=evidence.at;
