@@ -92,7 +92,7 @@ For a concrete user work request, search MCP for a matching AFK Action by the re
 
 ## Durable session mapping
 
-Codex PreToolUse records each requested of_agent_transition keyed by session_id + Action ID + runId. PostToolUse marks it confirmed only on matching ok:true. Stop checks for missing binding decisions, pending transitions and active runs without handoff; it requests one continuation and retains unresolved records. It never infers completion. For diagnostic-only, no-match or unavailable MCP cases, explicitly record the reason with scripts/agent-session.mjs resolve --session <session_id> --status diagnostic|no_match|not_actionable|blocked --reason <reason>. This cannot clear an active binding. Inspect with agent-session.mjs show --session <session_id>. Local records are under ~/.local/state/omnifocus-agent/sessions.
+Codex PreToolUse records each requested of_agent_transition keyed by session_id + Action ID + runId. PostToolUse marks it confirmed only on matching ok:true. Stop checks pending transitions and active runs without handoff; it requests one continuation and retains unresolved records. It never infers completion. Ordinary chats without an unfinished binding can run and stop normally. To record a diagnostic, no-match or unavailable MCP decision, use scripts/agent-session.mjs resolve --session <session_id> --status diagnostic|no_match|not_actionable|blocked --reason <reason>. This cannot clear an active binding. Inspect with agent-session.mjs show --session <session_id>. Local records are under ~/.local/state/omnifocus-agent/sessions.
 
 ## Human-readable OF notes
 
@@ -245,3 +245,9 @@ flowchart TD
   D -->|有| F[done + review 请求 加 HITL]
   C -->|需要决定或材料| G[needs_human + 具体请求 加 HITL]
 ```
+
+### Session guard scope and MCP validation
+
+Ordinary sessions with no unfinished OmniFocus binding may run and stop normally. A correlated MCP JSON-RPC `-32602` response rejected before dispatch closes a hook-only attempt as rejected, or restores a previously confirmed active binding. It does not resolve an earlier uncertain attempt. Ambiguous errors still require persisted evidence and the normal recovery workflow.
+
+To compare MCP schemas, inspect `tools/list` on the existing connection and on a fresh connection launched with the configured `scripts/run.sh`. Existing stdio processes load the build at startup. Reconnect the affected host to pick up schema changes and inspect the refreshed tool list.

@@ -39,3 +39,9 @@
 验证：CLI build/typecheck/lint 通过，Vitest 77/77、Bun 77/77；MCP build 通过，生产测试 157/157、staged 180/180，均无跳过。新增真实 MCP stdio 通信测试，使用隔离 SQLite 和模拟 CLI 写入端验证完成通知、拒绝无人工请求的交接、返工授权和明确验收；原生脚本另以 VM 测试。覆盖通知 intent 恢复、不重复写入、未收到 Post Hook 时依据持久化归属释放会话，以及连续监控失败暂停通知、不自动 HITL。
 
 本轮未修改真实 OF 任务，未验证真实应用 UI/远端 WebDAV 同步，也未实际投递第三方通知。notification.status=ready、delivery=caller 只表示待宿主展示。已有客户端须重连 MCP 加载新 schema；已运行会话中的旧提示不会被追溯替换。
+
+### Session guard scope and MCP validation
+
+Ordinary sessions with no unfinished OmniFocus binding may run and stop normally. A correlated MCP JSON-RPC `-32602` response rejected before dispatch closes a hook-only attempt as rejected, or restores a previously confirmed active binding. It does not resolve an earlier uncertain attempt. Ambiguous errors still require persisted evidence and the normal recovery workflow.
+
+To compare MCP schemas, inspect `tools/list` on the existing connection and on a fresh connection launched with the configured `scripts/run.sh`. Existing stdio processes load the build at startup. Reconnect the affected host to pick up schema changes and inspect the refreshed tool list.

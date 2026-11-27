@@ -1,6 +1,6 @@
 # Agent Session Map
 
-Codex 用 session_id 隔离，绑定键为 Action ID + runId，存储事项摘要、OF URL、请求事件、确认事件及时间。工具前保存 pending；工具后只有匹配的 ok:true 才确认。Stop 不写 OF：未完成交接或未说明绑定结果时请求一次继续，第二次仍未解决会保留并提示，防止无限循环。无匹配与诊断要显式记原因；不能用 resolve 抹掉 active。
+Codex 用 session_id 隔离，绑定键为 Action ID + runId，存储事项摘要、OF URL、请求事件、确认事件及时间。工具前保存 pending；工具后只有匹配的 ok:true 才确认。Stop 不写 OF：存在未决转换或活动任务未交接时请求一次继续，第二次仍未解决会保留并提示，防止无限循环。无绑定的普通会话可直接结束，诊断原因可另行记录；不能用 resolve 抹掉 active。
 
 旧 Stop 重试钩子继续负责已提交失败请求。没有指定 AFK 动作时不创建任务或认领后台任务。旧的进行中且没有 runId 的动作不会被自动接管。
 
@@ -23,3 +23,9 @@ start 保留备注，添加进行中；notify 移除进行中并通知、不加 
 最终约定：不新增标签、不迁移任务；AFK 是独立执行，单独 HITL 是人在场协同，AFK+HITL 是交回人类。透视名称由用户维护。人工返工需先移除 HITL，再明确授权新 runId；Agent 不得自行移除 HITL 来绕过领取限制。Codex 执行守卫允许只读 OF 检查及生命周期调用以便诊断，其他工具在活动任务失效时拒绝。该守卫无法撤销已经开始的外部操作。
 
 完整规则见 [HITL 判断](../docs/hitl-policy.md)。notify 确认后 phase=released；不从 Stop 推断完成。
+
+### Session guard scope and MCP validation
+
+Ordinary sessions with no unfinished OmniFocus binding may run and stop normally. A correlated MCP JSON-RPC `-32602` response rejected before dispatch closes a hook-only attempt as rejected, or restores a previously confirmed active binding. It does not resolve an earlier uncertain attempt. Ambiguous errors still require persisted evidence and the normal recovery workflow.
+
+To compare MCP schemas, inspect `tools/list` on the existing connection and on a fresh connection launched with the configured `scripts/run.sh`. Existing stdio processes load the build at startup. Reconnect the affected host to pick up schema changes and inspect the refreshed tool list.

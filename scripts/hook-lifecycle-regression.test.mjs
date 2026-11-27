@@ -52,3 +52,43 @@ test('monitor discard clears only the exact pending start in PreToolUse and Stop
  const saved = JSON.parse(await fs.readFile(path.join(f.root, sessionFile), 'utf8'));
  assert.equal(saved.bindings[0].phase, 'rejected');
 });
+
+test('unbound Codex and Hermes sessions can execute and Codex can stop', async t => {
+ const {root} = await fixture(t);
+ const payload = {session_id:'s',tool_name:'fixture_tool'};
+ assert.deepEqual(call(root,'./agent-execution-guard.mjs',payload),{});
+ assert.deepEqual(call(root,'./agent-stop-guard.mjs',payload),{});
+ assert.deepEqual(call(root,'./hermes-of-guard.mjs',{...payload,hook_event_name:'pre_tool_call'}),{});
+});
+
+for (const host of ['codex','hermes']) {
+ test(host + ' correlates invalid params without clearing active or uncertain ownership', async t => {
+  const {root} = await fixture(t);
+  const session = host === 'codex' ? 's' : 'hermes:s';
+  const script = host === 'codex' ? './agent-lifecycle-hook.mjs' : './hermes-of-guard.mjs';
+  const send = (post, runId, event, response, callId = event) => call(root, script, {
+   session_id:'s',
+   hook_event_name:host === 'codex' ? (post?'PostToolUse':'PreToolUse') : (post?'post_tool_call':'pre_tool_call'),
+   tool_name:'of_agent_transition',tool_input:{id:'a',runId,event},
+   tool_use_id:callId,tool_response:response,extra:{tool_call_id:callId,result:response},
+  });
+  const binding = async runId => JSON.parse(await fs.readFile(path.join(root,'sessions',key(session)+'.json'),'utf8')).bindings.find(b=>b.runId===runId);
+  const invalid = {isError:true,content:[{type:'text',text:'MCP error -32602: Invalid arguments'}]};
+  send(false,'probe','notify');
+  send(true,'probe','notify',invalid,'unrelated');
+  assert.equal((await binding('probe')).phase,'handoff_pending');
+  send(true,'probe','notify',invalid);
+  assert.equal((await binding('probe')).phase,'rejected');
+  assert.equal((await binding('probe')).validationRejection.code,-32602);
+  send(false,'real','start');
+  send(true,'real','start',{ok:true,id:'a',event:'start'});
+  send(false,'real','notify');
+  send(true,'real','notify',{error:{code:-32602,message:'Invalid params'}});
+  assert.equal((await binding('real')).phase,'active');
+  send(false,'real','notify','', 'uncertain');
+  send(true,'real','notify',{isError:true,content:[{type:'text',text:'Transport closed'}]},'uncertain');
+  send(false,'real','notify','', 'retry');
+  send(true,'real','notify',invalid,'retry');
+  assert.equal((await binding('real')).phase,'handoff_pending');
+ });
+}
