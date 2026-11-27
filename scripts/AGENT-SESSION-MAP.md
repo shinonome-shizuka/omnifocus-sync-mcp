@@ -13,11 +13,13 @@ Codex 用 session_id 隔离，绑定键为 Action ID + runId，存储事项摘�
 
 需要 Mac 登录、本机 OmniFocus 可用且授予自动化权限。正在运行的 MCP 进程需要重新连接才能载入新版本；Hook 每次启动的新进程自动使用新版本。远程 Linux Hermes 不能直接执行本机 osascript，需要连接运行在这台 Mac 上的 MCP。
 
-start 保留备注，添加进行中；done/needs_human 移除进行中、添加 HITL，不勾选完成。交接仅写简短人类可读结果。归属与重试意图存储在 ~/.local/state/omnifocus-agent/local-ownership，拒绝不同 runId 接管。中断后必须用相同 id/event/runId/reason 恢复，不可修改交接理由后盲重试。进程被强制终止后如遗留 local-transition.lock，应先确认无运行中的转换，再移除空锁目录。禁止自动回退服务器写入。
+start 保留备注，添加进行中；notify 移除进行中并通知、不加 HITL；done/needs_human 仅在 humanAction 明确决定/材料/验收请求时移除进行中、添加 HITL，不勾选完成。交接仅写简短人类可读结果。归属与重试意图存储在 ~/.local/state/omnifocus-agent/local-ownership，拒绝不同 runId 接管。中断后必须用相同 id/event/runId/reason 恢复，不可修改交接理由后盲重试。进程被强制终止后如遗留 local-transition.lock，应先确认无运行中的转换，再移除空锁目录。禁止自动回退服务器写入。
 
 验证：构建成功、58 项测试通过（本地写入逻辑使用隔离模拟），真实 MCP 本机只读调用约 1.3–1.7 秒；未修改真实动作作测试。
 
 
-查询默认返回未完成动作摘要，每页50条，最大200条，以 offset/nextOffset 翻页。完整备注按需用 of_get_task。已完成查询使用 doneDays:7 或 done:"--done7"（14等正整数同理），仅返回最近N×24小时完成的动作。filter:all 不再绕过完成过滤；includeCompleted:true 必须同时指定完成天数。生命周期统一使用 👨 HITL，不再添加 PHV 或等待；已有等待保留。
+查询默认返回未完成动作摘要，每页50条，最大200条，以 offset/nextOffset 翻页。完整备注按需用 of_get_task。已完成查询使用 doneDays:7 或 done:"--done7"（14等正整数同理），仅返回最近N×24小时完成的动作。filter:all 不再绕过完成过滤；includeCompleted:true 必须同时指定完成天数。只有具体人工请求使用 👨 HITL，纯完成使用 notify；不添加 PHV 或等待；已有等待保留。
 
 最终约定：不新增标签、不迁移任务；AFK 是独立执行，单独 HITL 是人在场协同，AFK+HITL 是交回人类。透视名称由用户维护。人工返工需先移除 HITL，再明确授权新 runId；Agent 不得自行移除 HITL 来绕过领取限制。Codex 执行守卫允许只读 OF 检查及生命周期调用以便诊断，其他工具在活动任务失效时拒绝。该守卫无法撤销已经开始的外部操作。
+
+完整规则见 [HITL 判断](../docs/hitl-policy.md)。notify 确认后 phase=released；不从 Stop 推断完成。

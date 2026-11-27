@@ -28,11 +28,11 @@ async function tick(){
     child.stderr.on('data',b=>{stderr=(stderr+b).slice(-4096);});
     child.on('error',e=>{clearTimeout(timer);clearTimeout(killTimer);reject(e);});
     child.on('close',code=>{clearTimeout(timer);clearTimeout(killTimer);if(code!==0)reject(Error('Worker failed; inspect its monitor intent/claim before retry'));else try{resolve(JSON.parse(stdout));}catch{reject(Error('Worker must return one JSON object'));}});
-    child.stdin.on('error',()=>{});child.stdin.end(JSON.stringify({id:item.id,expectedRevision:item.revision,instruction:'Claim through of_monitor_transition with your actual platform/session and a fresh runId/eventId; check via configured source; finish checked/done/needs_human. Do not contact third parties. Return {notify:boolean,summary:string}. No change stays silent.'}));
+    child.stdin.on('error',()=>{});child.stdin.end(JSON.stringify({id:item.id,expectedRevision:item.revision,instruction:'Claim through of_monitor_transition with your actual platform/session and a fresh runId/eventId; check via configured source; finish checked/notify; use done/needs_human only with a concrete humanAction (decision/material/review). Do not contact third parties. Return {notify:boolean,summary:string}. No change stays silent.'}));
    });
    // Ledger, not worker prose, proves that this dispatch reached a terminal round.
    const d=await monitor().get(item.id),last=d.events.at(-1);
-   if(d.intent||d.active||d.revision<=item.revision||!['checked','done','needs_human'].includes(last?.type))throw Error('Worker exited without confirmed monitor round');
+   if(d.intent||d.active||d.revision<=item.revision||!['checked','notify','done','needs_human'].includes(last?.type))throw Error('Worker exited without confirmed monitor round');
    await fs.unlink(failureFile).catch(e=>{if(e.code!=='ENOENT')throw e;});
    if(last.result.notify)console.log(JSON.stringify({id:item.id,summary:d.summary,event:last.type}));
   }catch(e){await save(failureFile,{count:(failure?.count||0)+1,retryAt:new Date(Date.now()+config.intervalMinutes*60000).toISOString(),error:String(e)});console.error(JSON.stringify({id:item.id,error:String(e)}));}

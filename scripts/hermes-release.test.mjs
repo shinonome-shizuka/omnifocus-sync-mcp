@@ -48,3 +48,8 @@ test('real Hermes wrapper unwedges rejected claim, reconciles missed delivery, f
  await f.put(file,{bindings:[{...f.binding,phase:'released'}]});assert.equal(call({hook_event_name:'pre_tool_call',tool_name:'mcp_any_tool'}).status,0);
  assert.equal(call({hook_event_name:'pre_tool_call',tool_name:'mcp_omnifocus_of_agent_transition',tool_input:args}).status,2);
 });
+test('missed notification hook releases the exact run without fabricating human handoff',async t=>{
+ const f=await fixture(t);await f.put(f.owner,{id:'fake',runId:'run',event:'notify',at:'now'});
+ await reconcileConfirmed(f.dir,f.binding,async()=>{throw Error('must not write or reread OF');});
+ assert.equal(f.binding.phase,'released');assert.equal(f.binding.confirmedEvent,'notify');
+});

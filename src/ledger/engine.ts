@@ -1,3 +1,4 @@
+import {validateHumanAction,type HumanAction} from '../humanAction.js';
 import {LedgerStore, atomicJSON, readJSON, canonical, digest} from './store.js';
 
 export type Platform = 'codex'|'hermes'|'multica';
@@ -6,8 +7,8 @@ export interface ExternalTask {system:string;workspaceId:string;issueId:string;i
 export interface Transfer {transferId:string;target:Omit<Owner,'sessionId'>&{sessionId?:string};externalTask?:ExternalTask;expiresAt:string;credentialHash:string;credentialPath:string}
 export type Phase = 'unclaimed'|'active'|'transferring'|'delivered'|'needs_human'|'revoked';
 export interface Projection {revision:number;currentOwner:Owner|null;phase:Phase;pendingTransfer:Transfer|null}
-export interface Request {protocolVersion:2;id:string;eventId:string;expectedRevision:number;actor:Owner;reason?:string;evidence?:string[];externalTask?:ExternalTask}
-export interface TransitionRequest extends Request {event:'start'|'done'|'needs_human';runId:string}
+export interface Request {protocolVersion:2;id:string;eventId:string;expectedRevision:number;actor:Owner;reason?:string;humanAction?:HumanAction;resumeAfterRunId?:string;evidence?:string[];externalTask?:ExternalTask}
+export interface TransitionRequest extends Request {event:'start'|'notify'|'done'|'needs_human';runId:string}
 export interface TransferRequest extends Request {action:'offer'|'accept'|'cancel';transferId:string;target?:Transfer['target'];expiresAt?:string;credential?:string}
 export interface Live {id:string;tags:string[];note?:string|null;completed:boolean;dropped:boolean;available:boolean;isProject?:boolean;[key:string]:unknown}
 export interface Port {read(id:string):Promise<Live>;write(r:TransitionRequest,before:Live):Promise<void>;verify(before:Live,after:Live,r:TransitionRequest):boolean}
@@ -79,12 +80,14 @@ export class Ledger {
   }
   async transition(r:TransitionRequest) {
     validate(r);
-    if(r.runId!==r.actor.runId||!['start','done','needs_human'].includes(r.event))throw Error('runId must match actor');
+    if(r.runId!==r.actor.runId||!['start','notify','done','needs_human'].includes(r.event))throw Error('runId must match actor');
     if(r.event!=='start'&&!r.reason?.trim())throw Error('Concrete handoff reason required');
     return this.store.lock(r.id,async()=>{
       const d=await this.load(r.id),prior=this.check(d,r);if(prior){if(r.event==='start')validLive(await this.port.read(r.id),true);return prior;}
+      validateHumanAction(r);
       const before=await this.port.read(r.id);
       if(r.event==='start') {
+        const latest=d.events.at(-1);if(latest?.result.event==='notify'&&r.resumeAfterRunId!==latest.actor.runId)throw Error('Completed run requires explicit reauthorization with resumeAfterRunId');
         if(d.projection.currentOwner||d.projection.phase==='transferring')throw Error('Action already owned');
         if(!d.events.length&&(await this.store.legacyExists(r.id)||/\[of-agent:/.test(before.note||'')))throw Error('Legacy ownership requires explicit imported_snapshot');
         if(d.events.some(e=>e.actor.runId===r.runId||e.toOwner?.runId===r.runId))throw Error('Run already used; new runId required');
@@ -96,7 +99,7 @@ export class Ledger {
       await this.port.write(r,before);await this.fault('after_write');
       const after=await this.port.read(r.id);
       if(!this.port.verify(before,after,r))throw Error('Write verification failed; uncertain intent retained');
-      const result=this.append(d,r,r.event==='start'?'claimed':r.event==='done'?'delivered':'needs_human',{phase:r.event==='start'?'active':r.event==='done'?'delivered':'needs_human',currentOwner:r.event==='start'?r.actor:null,pendingTransfer:null});
+      const result=this.append(d,r,r.event==='start'?'claimed':['notify','done'].includes(r.event)?'delivered':'needs_human',{phase:r.event==='start'?'active':['notify','done'].includes(r.event)?'delivered':'needs_human',currentOwner:r.event==='start'?r.actor:null,pendingTransfer:null},r.event==='notify'?{notify:true,notification:{summary:r.reason,status:'ready',delivery:'caller'}}:{});
       d.intent=null;await this.fault('before_commit');await atomicJSON(this.store.file(r.id),d);await this.fault('after_commit');return result;
     });
   }
@@ -157,7 +160,7 @@ export class Ledger {
       const t=await this.port.read(r.id),intent=d.intent;
       if(outcome==='applied') {
         if(!intent||!this.port.verify(intent.before,t,intent.request))throw Error('Live state does not prove original write outcome');
-        const req=intent.request;this.append(d,req,req.event==='start'?'claimed':req.event==='done'?'delivered':'needs_human',{phase:req.event==='start'?'active':req.event==='done'?'delivered':'needs_human',currentOwner:req.event==='start'?req.actor:null});
+        const req=intent.request;this.append(d,req,req.event==='start'?'claimed':['notify','done'].includes(req.event)?'delivered':'needs_human',{phase:req.event==='start'?'active':['notify','done'].includes(req.event)?'delivered':'needs_human',currentOwner:req.event==='start'?req.actor:null},req.event==='notify'?{notify:true,notification:{summary:req.reason,status:'ready',delivery:'caller'}}:{});
       } else if(outcome==='not_applied') {
         if(!intent||canonical(intent.before)!==canonical(t))throw Error('Live state differs; cannot declare write unapplied');
       } else {

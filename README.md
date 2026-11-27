@@ -183,13 +183,14 @@ Not affiliated with or endorsed by The Omni Group. "OmniFocus" is their trademar
 
 MIT — see [LICENSE](./LICENSE).
 
-## Agent lifecycle (AFK → 进行中 → HITL)
+## Agent lifecycle (AFK → 进行中 → notification or HITL)
 
 `of_update_task_tags(id, add, remove)` applies tag deltas by existing tag ID/name, preserving unrelated tags. `of_list_tags` exposes the available names and IDs. `of_agent_transition(id, event, runId, reason)` handles the Agent workflow:
 
 - `start`: requires an authorized, executable non-project Action tagged `AFK` without `HITL`; adds `进行中` and records the run owner.
-- `done`: removes `进行中`, adds `HITL`; reason records the delivered result and validation.
-- `needs_human`: same tags as done; reason records what the human must decide or provide.
+- `notify`: completed work with no human action; removes `进行中`, appends a receipt and returns a notification for the host to deliver; no HITL.
+- `done`: only explicit acceptance; requires `humanAction:{kind:"review",request:"specific acceptance request"}`, removes `进行中`, adds `HITL`.
+- `needs_human`: requires concrete `humanAction` (decision/material/review plus request); same tags as done. Continue self-solvable work instead of requesting human intervention.
 
 AFK, 等待 and other tags remain. No lifecycle event completes the Action. A stable runId makes retries idempotent; another run cannot claim an Action already marked 进行中. Transition notes append to existing notes. Native writes require unambiguous existing workflow tags 进行中/HITL; missing tags cause an error. AFK must already exist on the Action.
 
@@ -204,7 +205,7 @@ Local installation includes `omnifocus-agent-workflow` skills for both hosts. Ex
 See [OmniFocus parity and remaining limitations](docs/omnifocus-parity.md). Completing repeating items in direct-database mode is blocked until next-instance generation is supported; the default app mode lets OmniFocus generate the next instance.
 
 
-查询默认返回未完成动作摘要，每页50条，最大200条，以 offset/nextOffset 翻页。完整备注按需用 of_get_task。已完成查询使用 doneDays:7 或 done:"--done7"（14等正整数同理），仅返回最近N×24小时完成的动作。filter:all 不再绕过完成过滤；includeCompleted:true 必须同时指定完成天数。生命周期统一使用 👨 HITL，不再添加 PHV 或等待；已有等待保留。
+查询默认返回未完成动作摘要，每页50条，最大200条，以 offset/nextOffset 翻页。完整备注按需用 of_get_task。已完成查询使用 doneDays:7 或 done:"--done7"（14等正整数同理），仅返回最近N×24小时完成的动作。filter:all 不再绕过完成过滤；includeCompleted:true 必须同时指定完成天数。只有具体人工请求使用 👨 HITL，纯完成使用 notify；不添加 PHV 或等待；已有等待保留。
 
 
 ## 默认本地写入（更新于 2026-11-04）
@@ -234,3 +235,5 @@ node dist/plannedScheduler.js --project PROJECT_ID --run --watch -- codex exec -
 `--watch` 在本机前台循环，完成本轮后等待 60 秒。Ctrl-C 停止调度。省略 `--watch` 仅运行一轮。worker 可替换为能从标准输入接收指令、并连接同一台 Mac 上统一 MCP 的程序。调度器和 MCP 须共用同一个 `OF_AGENT_STATE_DIR` 和本机 OF 数据库。使用更新后的 CLI 和 MCP，保证领取时核对最新计划日期与项目归属。
 
 每个 Action 和计划时间组合只派发一次。派发记录保存在状态目录的 `planned-dispatch/`。领取、交付沿用普通 AFK 生命周期。预览中的 `dispatched` 表示已预留派发，`needs-inspection` 表示 worker 退出后缺少确切交付证据。此时按 Action ID 和 runId 核对归属、任务及 intent，遇到不确定写入按 [恢复说明](docs/afk-hooks-verification.md) 处理。重新运行调度器会保留去重记录。
+
+See [HITL policy and workflow](docs/hitl-policy.md) for notification, reauthorization, monitoring and recovery contracts.

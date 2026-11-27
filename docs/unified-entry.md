@@ -65,3 +65,5 @@ CLI 原生写入后调用 Omni Automation 全局 `Database.save()` 提交应用�
 最终完整验证：CLI build/typecheck + 64 测试通过，fork 生产 build + 131 测试通过，staged v2 + 154 测试通过（两套 fork 测试有重叠，不合计为独立用例）。最终只读 MCP 检查有 31 个 `of_` 工具、无旧的无前缀工具，临时动作残留为 0。现有宿主常驻 MCP 未自动重启，需重连后加载新构建。
 
 官方接口语义：[OmniFocus Database.save()](https://omni-automation.com/omnifocus/database.html)。
+
+当前生命周期与通知分支见 [HITL 判断和流程图](hitl-policy.md)。纯完成走 notify；只有决定、材料或明确验收才加 HITL。

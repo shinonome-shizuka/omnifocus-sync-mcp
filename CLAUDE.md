@@ -136,3 +136,5 @@ To check whether embeddings exist, inspect `.gitnexus/meta.json` — the `stats.
 <!-- gitnexus:end -->
 
 Ordinary planned AFK dispatch uses the project-scoped `plannedScheduler` executable. Keep its first-enable cutoff, persistent per-occurrence receipts, native SQLite eligibility, and final application-side date/project checks together. It uses the legacy ordinary lifecycle and shares its per-Action lock. Run scheduler tests against temporary state. Keep waiting monitors on their separate protocol.
+
+Lifecycle changes must follow [HITL policy](docs/hitl-policy.md): completion-only uses notify; done/needs_human requires a concrete structured humanAction. Update CLI scripts, independent readback, recovery, Hooks and scheduler recognition together. No auto-completion of OF tasks. Preserve historical events and existing working-tree changes.

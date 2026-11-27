@@ -1,3 +1,4 @@
+import {validateHumanAction} from './humanAction.js';
 import {backendService,withBackend} from './backend.js';
 import {Database} from './ofocus/database.js';
 import {taskState} from './ofocus/taskState.js';
@@ -12,11 +13,14 @@ export function validateLegacyTransition(input:any,previous:any,current:any){
  const tags=current.tags.map(workflowName);
  if(previous?.runId===input.runId&&previous.event===input.event&&input.event!=='start'){
   if(typeof previous.reason!=='string'||previous.reason.trim()!==input.reason.trim())throw Error('Confirmed event payload differs; cannot change handoff reason');
-  return {ok:true,id:input.id,event:input.event,tags:current.tags,completed:current.completed,backend:'local',replayed:true};
+  if(JSON.stringify(previous.humanAction)!==JSON.stringify(input.humanAction))throw Error('Confirmed humanAction payload differs');
+  return {ok:true,id:input.id,event:input.event,tags:current.tags,completed:current.completed,backend:'local',replayed:true,notify:input.event==='notify',...(input.event==='notify'?{notification:{summary:input.reason,status:'ready',delivery:'caller'}}:{})};
  }
+ validateHumanAction(input);
  if(current.isProject||current.completed||current.dropped||!current.available)throw Error('An available Action is required');
  if(!tags.includes('AFK')||tags.includes('HITL'))throw Error('AFK required and human handoff must be cleared by the human');
  if(input.event==='start'){
+  if(previous?.event==='notify'&&!input.scheduled&&input.resumeAfterRunId!==previous.runId)throw Error('Completed run requires explicit reauthorization with resumeAfterRunId');
   if(previous?.runId===input.runId&&previous.event!=='start')throw Error('Run already ended');
   if(previous?.runId===input.runId&&previous.event==='start'&&!tags.includes('进行中'))throw Error('Progress removed; refusing restart');
   if(tags.includes('进行中')&&previous?.runId!==input.runId)throw Error('Action already owned');
@@ -38,16 +42,16 @@ export function planWorkflowWrite(db:Database,id:string,event:string,before:any,
  const resolve=(name:string)=>{const found=[...db.tags.values()].filter(t=>workflowName(t.name)===name);if(found.length!==1)throw Error('Missing or ambiguous workflow tag: '+name);return found[0].id;};
  const addId=addName?resolve(addName):null,removeId=resolve(removeName);
  const task=db.tasks.get(id)!;
- const notePatch=needsHandoff?handoffNotePatch(db,id,event as 'done'|'needs_human',reason??''):{};
+ const notePatch=(needsHandoff||event==='notify')?handoffNotePatch(db,id,event as 'done'|'needs_human'|'notify',reason??''):{};
  return buildTaskTagPatch(id,{addIds:addId&&!live.tagIds.includes(addId)?[addId]:[],removeJoinIds:db.taskTagJoins(id).filter(j=>j.tagId===removeId).map(j=>j.id),clearPrimary:task.primaryTagId===removeId,added:task.added,...notePatch});
 }
 export async function writeWorkflow(id:string,event:string,before:any,reason?:string,monitor=false){
- const result=await nativeWrite('of_workflow_write',{id,event,before,reason,monitor});
+ const result=await nativeWrite('of_workflow_write',{id,event,before,reason,monitor,humanAction:before.humanAction});
  const expected=new Set<string>(before.tags.map(workflowName));
  expected.delete(event==='start'?'HITL':'进行中');
  if(event==='start')expected.add('进行中');else if(['done','needs_human'].includes(event))expected.add('HITL');
  let note=before.note||'';
- if(['done','needs_human'].includes(event)){const handoff=(event==='done'?'交付：':'需要你处理：')+(reason||'');if(!note.endsWith(handoff))note+=(note?'\n\n':'')+handoff;}
+ if(['notify','done','needs_human'].includes(event)){const handoff=(event==='notify'?'完成通知：':event==='done'?'交付：':'需要你处理：')+(reason||'');if(!note.endsWith(handoff))note+=(note?'\n\n':'')+handoff;}
  for(let attempt=0;attempt<6;attempt++){
   const after=taskState(await readLocalDatabase(),id);
   if(!after.completed&&!after.dropped&&after.note===note&&JSON.stringify([...expected].sort())===JSON.stringify(after.tags.map(workflowName).sort()))return {...result,id,event,tags:after.tags,completed:after.completed,databaseVisibility:'verified'};

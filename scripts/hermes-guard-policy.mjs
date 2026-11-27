@@ -19,6 +19,26 @@ export async function ownershipEvidence(root,b){
 export async function reconcileConfirmed(root,b,readLive){
  if(terminalPhase(b))return;
  const evidence=await ownershipEvidence(root,b);
+ if (b.mode === 'monitor' && b.phase === 'start_pending') {
+  const args = b.request?.arguments;
+  const ledger = await read(path.join(root, 'monitors', key(b.id) + '.json'));
+  if (ledger?.intent) throw Error('Uncertain monitor write; inspect before reconciling session');
+  if (args?.event === 'start' && args.id === b.id && args.runId === b.runId &&
+      args.eventId && args.sessionId && ['codex', 'hermes'].includes(args.platform) &&
+      Number.isInteger(args.expectedRevision) && ledger?.id === b.id &&
+      ledger.revision > args.expectedRevision && ledger.active?.runId !== b.runId &&
+      evidence?.runId !== b.runId) {
+   const fields = ['id', 'event', 'runId', 'eventId', 'sessionId', 'platform', 'expectedRevision'];
+   const discarded = ledger.events?.some(entry => entry.type === 'reconciled_not_written' &&
+     fields.every(field => entry.request?.[field] === args[field]));
+   if (discarded) {
+    b.phase = 'rejected';
+    b.confirmationSource = 'Exact monitor start reconciled as not written';
+    b.updatedAt = new Date().toISOString();
+    return;
+   }
+  }
+ }
  const recovery=await read(path.join(root,'legacy-recovery',key(b.id)+'.json'));
  if(recovery?.committed&&recovery.decision==='discard_not_written'&&recovery.result.runId===b.runId&&recovery.request.event===b.request?.event&&['start_pending','handoff_pending'].includes(b.phase)){
   if(recovery.request.event==='start'){b.phase='rejected';b.lastError='Explicitly discarded unchanged unwritten start';b.updatedAt=new Date().toISOString();return;}
@@ -36,8 +56,8 @@ export async function reconcileConfirmed(root,b,readLive){
   return;
  }
  if(evidence?.id!==b.id||evidence?.runId!==b.runId){if(b.phase==='active')throw Error('Active session has no matching durable owner; inspect and release stale binding before executing');return;}
- if(['done','needs_human','monitor_checked'].includes(evidence.event)){
-  b.phase=evidence.event==='monitor_checked'?'released':'handed_off';b.confirmedEvent=evidence.event;b.confirmedAt=evidence.at;
+ if(['notify','done','needs_human','monitor_checked'].includes(evidence.event)){
+  b.phase=['monitor_checked','notify'].includes(evidence.event)?'released':'handed_off';b.confirmedEvent=evidence.event;b.confirmedAt=evidence.at;
   b.confirmationSource='exact local ownership record; no pending intent';b.updatedAt=new Date().toISOString();return;
  }
  if(['start','monitor_start'].includes(evidence.event)&&b.phase==='start_pending'){
@@ -54,7 +74,7 @@ export async function releaseVerified(root,b,readLive,reason){
  if(terminalPhase(b))return;
  const evidence=await ownershipEvidence(root,b);
  let cause;
- if(evidence?.id===b.id&&evidence.runId===b.runId&&['done','needs_human'].includes(evidence.event))cause='confirmed_handoff';
+ if(evidence?.id===b.id&&evidence.runId===b.runId&&['notify','done','needs_human'].includes(evidence.event))cause='confirmed_handoff';
  else {
   const t=await readLive(b.id);if(t.id!==b.id)throw Error('Action identity mismatch');
   const tags=t.tags.map(n=>n.replace(/^[^\p{L}\p{N}]+/u,'').trim());

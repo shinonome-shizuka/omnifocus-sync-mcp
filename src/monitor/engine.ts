@@ -1,3 +1,4 @@
+import {validateHumanAction} from '../humanAction.js';
 import {handoffBody,handoffReason} from '../handoffLink.js';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -11,13 +12,14 @@ export class Monitor {
  constructor(readonly root:string,readonly port:Port,readonly now=()=>Date.now()){}
  file(id:string){return path.join(this.root,'monitors',key(id)+'.json');}
  async get(id:string){return await read(this.file(id))||{id,revision:0,events:[],failures:0};}
- async foreign(id:string){const k=key(id);for(const f of ['ledger-v2/'+k+'.json','pending/'+k+'.json','local-ownership/'+k+'.json.intent'])if(await read(path.join(this.root,f)))throw Error('Other ledger or uncertain transition exists');const owner=await read(path.join(this.root,'local-ownership',k+'.json'));if(owner&&owner.mode!=='monitor'&&!['done','needs_human'].includes(owner.event))throw Error('Another run owns this Action');return owner;}
+ async foreign(id:string){const k=key(id);for(const f of ['ledger-v2/'+k+'.json','pending/'+k+'.json','local-ownership/'+k+'.json.intent'])if(await read(path.join(this.root,f)))throw Error('Other ledger or uncertain transition exists');const owner=await read(path.join(this.root,'local-ownership',k+'.json'));if(owner&&owner.mode!=='monitor'&&!['notify','done','needs_human'].includes(owner.event))throw Error('Another run owns this Action');return owner;}
  async configure(id:string,c:Config,revision:number){configValid(c);return lock(this.root,id,async()=>{await this.foreign(id);const d=await this.get(id);if(d.revision!==revision||d.active||d.intent)throw Error('Revision conflict or active/uncertain round');eligible(await this.port.read(id));d.config=c;d.revision++;d.events.push({type:'configured',at:new Date(this.now()).toISOString(),revision:d.revision,config:c});await save(this.file(id),d);return {ok:true,...d};});}
  async check(id:string,runId:string){return lock(this.root,id,async()=>{await this.foreign(id);const d=await this.get(id);if(d.intent||!d.config?.enabled||d.active?.runId!==runId)throw Error('No confirmed active monitor claim');const o=await read(path.join(this.root,'local-ownership',key(id)+'.json'));if(o?.runId!==runId||o?.event!=='monitor_start')throw Error('Monitor owner mismatch');const t=await this.port.read(id);eligible(t,true);return {ok:true,id,runId,revision:d.revision};});}
  async transition(a:any){if(a.event!=='start'&&a.summary?.trim())a={...a,summary:handoffReason(a.summary,a)};return lock(this.root,a.id,async()=>{
-  if(!a.id||!a.runId?.trim()||!a.eventId?.trim()||!['start','checked','done','needs_human'].includes(a.event))throw Error('Invalid monitor event');
+  if(!a.id||!a.runId?.trim()||!a.eventId?.trim()||!['start','checked','notify','done','needs_human'].includes(a.event))throw Error('Invalid monitor event');
   await this.foreign(a.id);const d=await this.get(a.id);if(d.intent)throw Error('Uncertain monitor write; inspect, never automatically replay');
   const duplicate=d.events.find((e:any)=>e.eventId===a.eventId);if(duplicate){if(JSON.stringify(duplicate.request)!==JSON.stringify(a))throw Error('Event payload conflict');return duplicate.result;}
+  validateHumanAction(a);
   if(a.expectedRevision!==d.revision)throw Error('Revision conflict');if(!d.config?.enabled)throw Error('Monitor is disabled');
   const owner=await read(path.join(this.root,'local-ownership',key(a.id)+'.json'));
   if(a.event==='start'&&owner?.event==='monitor_start')throw Error('Unresolved monitor owner');
@@ -35,21 +37,21 @@ export class Monitor {
    if(a.outcome==='unchanged'&&d.fingerprint&&a.fingerprint!==d.fingerprint)throw Error('Changed fingerprint cannot be reported unchanged');
   }
   const original=structuredClone(d);const at=new Date(this.now()).toISOString();let notify=false,event=a.event;
-  if(a.event==='checked'&&a.outcome==='error'){d.failures++;if(d.failures>=d.config.maxFailures)event='needs_human';}
+  if(a.event==='checked'&&a.outcome==='error'){d.failures++;if(d.failures>=d.config.maxFailures){d.config.enabled=false;notify=true;};}
   else if(a.event!=='start')d.failures=0;
   if(a.event==='checked'&&a.outcome!=='error'){
    notify=a.outcome==='changed'&&a.fingerprint!==d.notifiedFingerprint;
    d.fingerprint=a.fingerprint;d.evidence=a.evidence;
    if(notify)d.notifiedFingerprint=a.fingerprint;
   }
-  if(['done','needs_human'].includes(event))notify=true;
-  const result={ok:true,id:a.id,runId:a.runId,event:a.event,effectiveEvent:event,revision:d.revision+1,notify};
+  if(['notify','done','needs_human'].includes(event))notify=true;
+  const result={ok:true,id:a.id,runId:a.runId,event:a.event,effectiveEvent:event,revision:d.revision+1,notify,...(notify?{notification:{summary:a.summary,status:'ready',delivery:'caller'}}:{})};
   // Intent fences crashes between native OF write, ledger and compatibility owner writes.
   d.intent={request:a,before,at,original,previousOwner:owner,effectiveEvent:event,result};await save(this.file(a.id),d);
-  await this.port.write(a.id,event,before,a.summary);
+  await this.port.write(a.id,event,{...before,humanAction:a.humanAction},a.summary);
   const after=await this.port.read(a.id),tags=names(after),old=names(before);
   const expected=old.filter((n:string)=>n!=='进行中');if(event==='start')expected.push('进行中');if(['done','needs_human'].includes(event))expected.push('HITL');
-  const expectedNote=['done','needs_human'].includes(event)?(before.note?before.note+'\n\n':'')+(event==='done'?'交付：':'需要你处理：')+handoffBody(a.summary,event):before.note;
+  const expectedNote=['notify','done','needs_human'].includes(event)?(before.note?before.note+'\n\n':'')+(event==='notify'?'完成通知：':event==='done'?'交付：':'需要你处理：')+handoffBody(a.summary,event):before.note;
   if(JSON.stringify([...tags].sort())!==JSON.stringify([...new Set(expected)].sort())||after.completed||after.dropped||(after.note||'')!==(expectedNote||''))throw Error('Monitor write verification failed; intent retained');
   d.revision++;if(event==='start')d.active={runId:a.runId,sessionId:a.sessionId,platform:a.platform,at};else{d.active=null;d.lastCheckedAt=at;d.summary=a.summary;d.config.nextCheckAt=new Date(this.now()+d.config.intervalMinutes*60000).toISOString();if(event!=='checked')d.config.enabled=false;}
   d.events.push({type:event,eventId:a.eventId,at,request:a,result});
@@ -79,7 +81,7 @@ export class Monitor {
    }
    if(decision!=='accept_written')throw Error('Invalid reconciliation');
    const tags=names(i.before).filter((n:string)=>n!=='进行中');if(event==='start')tags.push('进行中');if(['done','needs_human'].includes(event))tags.push('HITL');
-   const note=['done','needs_human'].includes(event)?(i.before.note?i.before.note+'\n\n':'')+(event==='done'?'交付：':'需要你处理：')+handoffBody(a.summary,event):i.before.note;
+   const note=['notify','done','needs_human'].includes(event)?(i.before.note?i.before.note+'\n\n':'')+(event==='notify'?'完成通知：':event==='done'?'交付：':'需要你处理：')+handoffBody(a.summary,event):i.before.note;
    if(!same(live,{tags,note}))throw Error('After snapshot differs; do not overwrite human changes');
    if(event==='start')eligible(live,true);
    d.revision++;if(event==='start')d.active={runId:a.runId,sessionId:a.sessionId,platform:a.platform,at:i.at};else{d.active=null;d.lastCheckedAt=i.at;d.summary=a.summary;d.config.nextCheckAt=new Date(this.now()+d.config.intervalMinutes*60000).toISOString();if(event!=='checked')d.config.enabled=false;}

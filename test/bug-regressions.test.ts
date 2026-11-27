@@ -52,7 +52,7 @@ test('handoff input prefixes are normalized without editing historical notes',as
  assert.equal(db.tasks.get('t')!.note,'旧备注：交付：交付：历史记录\n\n交付：新结果');
 });
 
-test('monitor error escalation with a prefixed summary is verified exactly once',async t=>{
+test('explicit monitor human handoff with a prefixed summary is verified exactly once',async t=>{
  const {Monitor}=await import('../src/monitor/engine.js');const {handoffBody}=await import('../src/handoffLink.js');
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'of-monitor-prefix-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
  const live:any={id:'a',tags:['AFK','等待'],note:'Original',completed:false,dropped:false,monitorEligible:true};
@@ -60,8 +60,8 @@ test('monitor error escalation with a prefixed summary is verified exactly once'
  await monitor.configure('a',{source:'test',intervalMinutes:60,timeZone:'Asia/Shanghai',notifyWhen:'change',maxFailures:1,enabled:true,nextCheckAt:'2020-01-01T00:00:00Z'},0);
  const base={id:'a',runId:'test',platform:'hermes',sessionId:'session'};
  await monitor.transition({...base,event:'start',eventId:'start',expectedRevision:1});
- const a={...base,event:'checked',eventId:'checked',expectedRevision:2,outcome:'error',summary:'需要你处理：请核对'};
- const result=await monitor.transition(a);assert.equal(result.effectiveEvent,'needs_human');assert.equal(live.note,'Original\n\n需要你处理：请核对');
+ const a={...base,event:'needs_human',humanAction:{kind:'review',request:'请核对'},eventId:'checked',expectedRevision:2,summary:'需要你处理：请核对'};
+ const result=await monitor.transition(a);assert.equal(result.effectiveEvent,'needs_human');assert.equal(live.note,'Original\n\n需要你处理：请核对\n需要你验收：请核对');
  assert.deepEqual(await monitor.transition(a),result);
 });
 

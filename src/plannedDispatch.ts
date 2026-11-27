@@ -33,7 +33,7 @@ export async function ownershipBlock(root: string, id: string) {
   ]);
   if (intent || pending || monitor?.intent) return 'pending-recovery';
   if (monitor?.config?.enabled || monitor?.active || ledger) return 'other-workflow';
-  if (owner && !['done', 'needs_human', 'checked'].includes(owner.event)) return 'owned';
+  if (owner && !['notify', 'done', 'needs_human', 'checked'].includes(owner.event)) return 'owned';
   return null;
 }
 
@@ -94,7 +94,7 @@ export async function dispatchPlanned(args: {
   return lock(root, id, async () => {
     const owner = await read(path.join(root, 'local-ownership', key(id) + '.json'));
     const pending = await read(path.join(root, 'local-ownership', key(id) + '.json.intent'));
-    const status = !pending && owner?.runId === runId && ['done','needs_human'].includes(owner.event)
+    const status = !pending && owner?.runId === runId && ['notify','done','needs_human'].includes(owner.event)
       ? owner.event : 'needs-inspection';
     const result = { ...assignment, status, workerError };
     await save(file, result);

@@ -41,7 +41,7 @@ async function main(argv: string[]) {
             JSON.stringify(assignment),
             'Read the Action via MCP. Recheck the exact planned date, project, availability and tags.',
             'Claim with of_agent_transition(event=start) using this exact id and runId. Only execute after confirmed success.',
-            'On delivery or human intervention use done or needs_human with the same runId. For Codex include the actual codexThreadId.',
+            'On completion use notify with the same runId. Use done only for actual review or needs_human for decision/material/review, with concrete humanAction; continue self-solvable work. For Codex include the actual codexThreadId.',
             'On refusal or uncertain outcome stop and report. Never replay or substitute a different runId.',
           ].join('\n'));
         }),

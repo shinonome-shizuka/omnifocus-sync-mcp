@@ -2,7 +2,7 @@ import {z} from 'zod';
 import {runtimeLedger,writable} from './runtime.js';
 const owner=z.object({platform:z.enum(['codex','hermes','multica']),sessionId:z.string().min(1).max(256),runId:z.string().min(1).max(160)}).strict();
 const external=z.object({system:z.string(),workspaceId:z.string().min(1),issueId:z.string().min(1),identifier:z.string(),url:z.string().url()}).strict();
-export const requestSchema={protocolVersion:z.literal(2),id:z.string().min(1),eventId:z.string().min(1).max(160),expectedRevision:z.number().int().nonnegative(),actor:owner,reason:z.string().max(2000).optional(),evidence:z.array(z.string().max(2000)).max(20).optional(),externalTask:external.optional()};
+export const requestSchema={protocolVersion:z.literal(2),id:z.string().min(1),eventId:z.string().min(1).max(160),expectedRevision:z.number().int().nonnegative(),actor:owner,humanAction:z.object({kind:z.enum(['decision','material','review']),request:z.string().trim().min(1).max(4000)}).strict().optional(),resumeAfterRunId:z.string().min(1).max(160).optional(),reason:z.string().max(2000).optional(),evidence:z.array(z.string().max(2000)).max(20).optional(),externalTask:external.optional()};
 export function registerLedgerTools(register:any,json:any,error:any) {
   register('of_agent_transfer',{
     description:'Protocol v2 offer/accept/cancel. Offer suspends sender execution; accept requires exact target identity and private single-use credential. No OF tag writes. No automatic external dispatch.',

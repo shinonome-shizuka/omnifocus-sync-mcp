@@ -11,7 +11,7 @@ async function atomic(file,data){const tmp=file+'.'+process.pid+'.tmp';await fs.
 export async function transition(input) {
     if (/^(1|true|yes)$/i.test(process.env.OMNIFOCUS_READ_ONLY ?? ''))
         throw Error('Server is read-only');
-    if (!input.runId?.trim() || input.runId.length > 160 || !['start', 'done', 'needs_human'].includes(input.event) || !input.id)
+    if (!input.runId?.trim() || input.runId.length > 160 || !['start', 'notify', 'done', 'needs_human'].includes(input.event) || !input.id)
         throw Error('Invalid transition');
     if (input.event !== 'start' && !input.reason?.trim())
         throw Error('Handoff reason required');
@@ -70,17 +70,17 @@ export async function transition(input) {
         if (intent)
             throw Error('Previous write outcome uncertain; automatic replay disabled to preserve human edits');
         else {
-            if (scheduled && owner && !['done','needs_human','checked'].includes(owner.event)) throw Error('Scheduled Action already owned');
-            const replay=validateLegacyTransition(input,owner,task);
+            if (scheduled && owner && !['notify','done','needs_human','checked'].includes(owner.event)) throw Error('Scheduled Action already owned');
+            const replay=validateLegacyTransition({...input,scheduled:!!scheduled},owner,task);
             if(replay)return replay;
             await atomic(ownerFile + '.intent', { recoveryVersion: 1, before: task, input, previousOwner: owner ?? null });
         }
         await atomic(pending, { ...input, backend: 'local', requestedAt: new Date().toISOString() });
-        const result = await writeWorkflow(input.id,input.event,scheduled ? {...task, scheduled} : task,input.event==='start'?undefined:handoffReason(input.reason,input));
-        await atomic(ownerFile, { id: input.id, runId: input.runId, event: input.event, at: new Date().toISOString(), reason: input.reason || '' });
+        const result = await writeWorkflow(input.id,input.event,{...task, ...(scheduled ? {scheduled} : {}), humanAction:input.humanAction},input.event==='start'?undefined:handoffReason(input.reason,input));
+        await atomic(ownerFile, { id: input.id, runId: input.runId, event: input.event, at: new Date().toISOString(), reason: input.reason || '', ...(input.humanAction ? {humanAction:input.humanAction} : {}) });
         await fs.unlink(pending);
         await fs.unlink(ownerFile + '.intent');
-        return result;
+        return {...result,notify:input.event==='notify',notification:input.event==='notify'?{summary:input.reason,status:'ready',delivery:'caller'}:undefined};
     }
     catch (e) {
         const intent = path.join(state, 'local-ownership', crypto.createHash('sha256').update(input.id).digest('hex') + '.json.intent');

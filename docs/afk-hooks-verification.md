@@ -31,3 +31,11 @@
 - 新增恢复工具需要 MCP 常驻服务重连后暴露。测试日志在 `/tmp/of-live-hook-results.jsonl`；安装配置修改前备份在 `/tmp/of-hook-config/`。
 
 最终构建与回归：生产 142 项、staged 165 项全部通过（两组存在重叠，不合计为独立用例）；额外覆盖恢复过程在 owner 已保存后中断，再恢复时不重放 OF。所有真实临时动作已删除，残留为 0。
+
+## 2026-11-27：HITL 判断与完成通知
+
+实现与流程图见 [HITL policy](hitl-policy.md)。新增 notify，不添加 HITL；done/needs_human 必须给出具体 humanAction。同步了原生写入、持久化读回、普通/监控恢复、调度终态、Codex/Hermes Hooks 与已安装 workflow skill。notify 后重新领取需要明确返工依据；同一计划日期回执不重复调度。
+
+验证：CLI build/typecheck/lint 通过，Vitest 77/77、Bun 77/77；MCP build 通过，生产测试 157/157、staged 180/180，均无跳过。新增真实 MCP stdio 通信测试，使用隔离 SQLite 和模拟 CLI 写入端验证完成通知、拒绝无人工请求的交接、返工授权和明确验收；原生脚本另以 VM 测试。覆盖通知 intent 恢复、不重复写入、未收到 Post Hook 时依据持久化归属释放会话，以及连续监控失败暂停通知、不自动 HITL。
+
+本轮未修改真实 OF 任务，未验证真实应用 UI/远端 WebDAV 同步，也未实际投递第三方通知。notification.status=ready、delivery=caller 只表示待宿主展示。已有客户端须重连 MCP 加载新 schema；已运行会话中的旧提示不会被追溯替换。

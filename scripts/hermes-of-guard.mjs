@@ -1,9 +1,10 @@
 import {input,update,reduce,root} from './session-state.mjs';
 import {getLiveTask} from '../dist/localWorkflow.js';
 import {terminalPhase,lifecycleTool,recoveryTool,reconcileConfirmed,assertExecutable} from './hermes-guard-policy.mjs';
+import {readOnlyTool} from './agent-readonly-tool.mjs';
 const p=await input();
 try{
- const lifecycle=lifecycleTool(p.tool_name),readonly=recoveryTool(p.tool_name);
+ const lifecycle=lifecycleTool(p.tool_name),readonly=recoveryTool(p.tool_name)||readOnlyTool({...p,session_id:p.session_id?'hermes:'+p.session_id:undefined});
  // Discovery is necessary to reach the recovery tools, even with a broken binding.
  if(readonly){console.log('{}');}
  else {

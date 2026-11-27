@@ -1,3 +1,4 @@
+import {handoffReason} from '../src/handoffLink.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -14,7 +15,7 @@ async function fixture(t:any) {
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'of-ledger-test-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
  const live:Live={id:'fake',tags:['🤖 AFK','⏸️ 等待','P1'],note:'original',completed:false,dropped:false,available:true};
  let writes=0,fail='';let now=Date.parse('2026-11-03T00:00:00Z');
- const port={read:async(id:string)=>({...structuredClone(live),id}),write:async(r:TransitionRequest)=>{writes++;live.tags=live.tags.filter(n=>!n.includes(r.event==='start'?'HITL':'进行中'));live.tags.push(r.event==='start'?'🛫 进行中':'👨 HITL');if(r.event!=='start'){live.note+='\n\n'+(r.event==='done'?'交付：':'需要你处理：')+r.reason;live.available=false;}},verify:verifyWrite};
+ const port={read:async(id:string)=>({...structuredClone(live),id}),write:async(r:TransitionRequest)=>{writes++;live.tags=live.tags.filter(n=>!n.includes(r.event==='start'?'HITL':'进行中'));live.tags.push(r.event==='start'?'🛫 进行中':'👨 HITL');if(r.event!=='start'){live.note+='\n\n'+(r.event==='done'?'交付：':'需要你处理：')+handoffReason(r.reason!,r);live.available=false;}},verify:verifyWrite};
  const ledger=new Ledger(new LedgerStore(root),port,()=>now,async(point)=>{if(fail===point)throw Error('injected '+point);});
  const start:TransitionRequest={protocolVersion:2,id:'fake',eventId:'claim',expectedRevision:0,actor:sender,runId:sender.runId,event:'start'};
  const offer:TransferRequest={protocolVersion:2,id:'fake',eventId:'offer',expectedRevision:1,actor:sender,action:'offer',transferId:'transfer',target:receiver,expiresAt:'2026-11-03T01:00:00Z',externalTask};
@@ -27,9 +28,9 @@ test('claim/offer/accept/finish append exact ownership, preserve user tags and n
  await f.ledger.transfer(accept);assert.equal(f.writes(),1);
  await assert.rejects(f.ledger.execution('fake',sender,3),/owner/);
  await f.ledger.execution('fake',receiver,3);
- await assert.rejects(f.ledger.transition({...f.start,eventId:'old',expectedRevision:3,event:'done',reason:'wrong'}),/owner/);
+ await assert.rejects(f.ledger.transition({...f.start,eventId:'old',expectedRevision:3,event:'done',humanAction:{kind:'review',request:'Inspect verified artifact'},reason:'wrong'}),/owner/);
  await assert.rejects(f.ledger.transfer({...f.offer,eventId:'cancel',expectedRevision:3,action:'cancel'}),/pending transfer/);
- await f.ledger.transition({...f.start,actor:receiver,runId:receiver.runId,eventId:'finish',expectedRevision:3,event:'done',reason:'verified artifact'});
+ await f.ledger.transition({...f.start,actor:receiver,runId:receiver.runId,eventId:'finish',expectedRevision:3,event:'done',humanAction:{kind:'review',request:'Inspect verified artifact'},reason:'verified artifact'});
  assert.equal(f.live.completed,false);assert.deepEqual(f.live.tags,['🤖 AFK','⏸️ 等待','P1','👨 HITL']);
  const d=await f.ledger.load('fake');assert.deepEqual(d.events.map(e=>e.eventType),['claimed','transfer_offered','transfer_accepted','delivered']);assert.equal(d.projection.currentOwner,null);
  const page=await f.ledger.page('fake',2);assert.equal(page.nextBeforeSequence,3);assert.equal((await f.ledger.page('fake',2,3)).events.length,2);

@@ -6,7 +6,12 @@ export async function nativeWrite(operation:string,args:unknown):Promise<any>{
   if(/^(1|true|yes)$/i.test(process.env.OMNIFOCUS_READ_ONLY??''))throw Error('Server is read-only');
   const cli=process.env.OMNIFOCUS_CLI_PATH||fileURLToPath(new URL('../../omnifocus-cli/dist/cli.js',import.meta.url));
   return new Promise((resolve,reject)=>{
-    const child=spawn(process.execPath,[cli,'mcp','native-write'],{stdio:['pipe','pipe','pipe']});
+    // Homebrew removes versioned kegs while the MCP parent can still be running.
+    const nodePath = process.execPath.replace(
+      /^(.*)\/Cellar\/(node(?:@\d+)?)\/[^/]+\/bin\/node$/,
+      '$1/opt/$2/bin/node',
+    );
+    const child=spawn(nodePath,[cli,'mcp','native-write'],{stdio:['pipe','pipe','pipe']});
     let stdout='',stderr='';
     const timer=setTimeout(()=>child.kill('SIGTERM'),45000);
     child.stdout.setEncoding('utf8').on('data',data=>stdout+=data);

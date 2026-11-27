@@ -30,3 +30,25 @@ test('Hermes monitor event envelope records active then released, never creates 
  const checked={...args,event:'checked',eventId:'two',expectedRevision:1,summary:'same',outcome:'unchanged'};hermes({hook_event_name:'pre_tool_call',tool_input:checked});hermes({hook_event_name:'post_tool_call',tool_input:checked,extra:{result:JSON.stringify({ok:true,id:'a',event:'checked',runId:'r',notify:false})}});
  s=JSON.parse(await fs.readFile(path.join(f.root,'sessions',key('hermes:fixture')+'.json'),'utf8'));assert.equal(s.bindings[0].phase,'released');
 });
+
+test('monitor discard clears only the exact pending start in PreToolUse and Stop', async t => {
+ const f = await fixture(t);
+ const args = {id:'action', event:'start', runId:'run', eventId:'attempt', platform:'codex', sessionId:'s', expectedRevision:8};
+ const sessionFile = 'sessions/' + key('s') + '.json';
+ const monitorFile = 'monitors/' + key(args.id) + '.json';
+ const pending = reduce({bindings:[]}, {hook_event_name:'PreToolUse', tool_name:'of_monitor_transition', tool_input:args});
+ const stop = () => call(f.root, './agent-stop-guard.mjs', {session_id:'s'});
+ const pre = () => call(f.root, './agent-execution-guard.mjs', {session_id:'s', tool_name:'of_update_task_tags'});
+ const audit = request => ({id:args.id, revision:11, events:[{type:'reconciled_not_written', request}]});
+ await f.put(sessionFile, pending);
+ await f.put(monitorFile, audit({...args, eventId:'other'}));
+ assert.equal(pre().hookSpecificOutput.permissionDecision, 'deny');
+ assert.equal(stop().decision, 'block');
+ await f.put(monitorFile, audit(args));
+ assert.deepEqual(stop(), {});
+ await f.put(sessionFile, pending);
+ assert.deepEqual(pre(), {});
+ assert.deepEqual(stop(), {});
+ const saved = JSON.parse(await fs.readFile(path.join(f.root, sessionFile), 'utf8'));
+ assert.equal(saved.bindings[0].phase, 'rejected');
+});

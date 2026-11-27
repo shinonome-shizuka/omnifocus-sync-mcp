@@ -3,7 +3,7 @@ import {key,read,save,lock} from './monitor/store.js';import {databaseTask} from
 const normalized=(s:string)=>s.replace(/^[^\p{L}\p{N}]+/u,'').trim();
 const canonical=(x:any):string=>JSON.stringify(x===undefined?null:x,(_k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
 const digest=(x:any)=>crypto.createHash('sha256').update(canonical(x)).digest('hex');
-const projection=(t:any)=>Object.fromEntries(Object.entries(t).filter(([k])=>!['modified','tags','tagIds','tagNames','snapshot','available','availabilityVerified','availabilityBlockers','ofStatus','statusSource','effectiveDue','effectiveDefer','statusInterpretation','backend','runtimeRevision','projectAllowsExecution'].includes(k)));
+const projection=(t:any)=>Object.fromEntries(Object.entries(t).filter(([k])=>!['humanAction','modified','tags','tagIds','tagNames','snapshot','available','availabilityVerified','availabilityBlockers','ofStatus','statusSource','effectiveDue','effectiveDefer','statusInterpretation','backend','runtimeRevision','projectAllowsExecution'].includes(k)));
 const evidence=(t:any)=>({...projection(t),modified:t.modified,tags:[...(t.tags||[])].sort(),statusSource:t.statusSource,available:t.available});
 /** Reconcile evidence only. This module never invokes an OF mutation or replays an intent. */
 export async function reconcileLegacy(a:any,root=process.env.OF_AGENT_STATE_DIR||path.join(os.homedir(),'.local/state/omnifocus-agent'),readTask:(id:string)=>Promise<any>=databaseTask){
@@ -25,18 +25,18 @@ export async function reconcileLegacy(a:any,root=process.env.OF_AGENT_STATE_DIR|
   const eligible=current.statusSource==='omnifocus-sqlite'&&!current.completed&&!current.dropped&&!current.isProject;
   const hasEvidence=intent.recoveryVersion===1&&Object.hasOwn(intent,'previousOwner');
   const ownerMatches=hasEvidence&&canonical(owner)===canonical(intent.previousOwner);
-  const alreadyConfirmed=owner?.id===a.id&&owner?.runId===a.runId&&owner?.event===event&&(owner.reason||'')===(request.reason||'');
+  const alreadyConfirmed=owner?.id===a.id&&owner?.runId===a.runId&&owner?.event===event&&(owner.reason||'')===(request.reason||'')&&canonical(owner.humanAction)===canonical(request.humanAction);
   const expected=structuredClone(before),names=(current.tags||[]).map(normalized);
-  const add=event==='start'?'进行中':'HITL',remove=event==='start'?'HITL':'进行中';
+  const add=event==='start'?'进行中':event==='notify'?null:'HITL',remove=event==='start'?'HITL':'进行中';
   const added=(current.tags||[]).filter((n:string)=>normalized(n)===add);
   const expectedTags=[...before.tags.filter((n:string)=>normalized(n)!==remove&&normalized(n)!==add),...added];
   if(event!=='start'){
-   const text=(event==='done'?'交付：':'需要你处理：')+handoffReason(request.reason,request);
+   const text=(event==='notify'?'完成通知：':event==='done'?'交付：':'需要你处理：')+handoffReason(request.reason,request);
    if(!(expected.note||'').endsWith(text))expected.note=(expected.note?expected.note+'\n\n':'')+text;
   }
   const pending=await read(pendingFile);
-  const pendingMatches=!pending||['id','runId','event','reason','codexThreadId'].every(k=>canonical(pending[k])===canonical(request[k]));
-  const canAcceptWritten=eligible&&hasEvidence&&pendingMatches&&(ownerMatches||alreadyConfirmed)&&added.length===1&&names.includes('AFK')&&(event!=='start'||current.available)&&canonical(projection(current))===canonical(projection(expected))&&canonical([...current.tags].sort())===canonical(expectedTags.sort());
+  const pendingMatches=!pending||['id','runId','event','reason','codexThreadId','humanAction','resumeAfterRunId'].every(k=>canonical(pending[k])===canonical(request[k]));
+  const canAcceptWritten=eligible&&hasEvidence&&pendingMatches&&(ownerMatches||alreadyConfirmed)&&(add?added.length===1:!names.includes('HITL'))&&names.includes('AFK')&&(event!=='start'||current.available)&&canonical(projection(current))===canonical(projection(expected))&&canonical([...current.tags].sort())===canonical(expectedTags.sort());
   const canDiscardNotWritten=eligible&&hasEvidence&&pendingMatches&&ownerMatches&&current.modified===before.modified&&canonical(projection(current))===canonical(projection(before))&&canonical([...current.tags].sort())===canonical([...before.tags].sort());
   if(a.decision==='inspect')return {ok:true,id:a.id,runId:a.runId,event,intentToken:token,canAcceptWritten,canDiscardNotWritten,before,current,request,owner,evidenceVersion:intent.recoveryVersion??null,ofWritten:false};
   if(!a.reason?.trim())throw Error('Explicit recovery reason required');
@@ -47,7 +47,7 @@ export async function reconcileLegacy(a:any,root=process.env.OF_AGENT_STATE_DIR|
   const result={ok:true,id:a.id,runId:a.runId,event,decision:a.decision,ofWritten:false,reason:a.reason,intentToken:a.expectedIntent};
   const record={intentToken:a.expectedIntent,intentDigest:digest(intent),currentDigest:digest(evidence(current)),decision:a.decision,reason:a.reason,request,result,at:new Date().toISOString(),committed:false};
   await save(auditFile,record);
-  if(a.decision==='accept_written')await save(ownerFile,{id:a.id,runId:a.runId,event,reason:request.reason||'',at:record.at,recovered:true});
+  if(a.decision==='accept_written')await save(ownerFile,{id:a.id,runId:a.runId,event,reason:request.reason||'',...(request.humanAction?{humanAction:request.humanAction}:{}),at:record.at,recovered:true});
   await fs.unlink(pendingFile).catch(e=>{if(e.code!=='ENOENT')throw e;});
   await save(auditFile,{...record,committed:true});
   await fs.unlink(intentFile);

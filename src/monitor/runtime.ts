@@ -28,7 +28,7 @@ export function monitorWriteScript(id:string,event:string,before:any,reason?:str
 const t=flattenedTasks.find(t=>t.id.primaryKey===${JSON.stringify(id)});if(!t)throw Error('Action not found');
 const expected=${JSON.stringify(before)},v=monitorView(t),event=${JSON.stringify(event)},reason=${JSON.stringify(reason||'')},ns=v.tags.map(norm);
 if(!v.monitorEligible||!ns.includes('AFK')||!ns.includes('等待')||ns.includes('HITL')||ns.includes('进行中')!==(event!=='start'))throw Error('Monitor state revoked');
-if(v.note!==expected.note||JSON.stringify(v.tags)!==JSON.stringify(expected.tags))throw Error('Action changed before monitor write');
+if(v.note!==expected.note||JSON.stringify([...v.tags].sort())!==JSON.stringify([...expected.tags].sort()))throw Error('Action changed before monitor write');
 const progress=flattenedTags.filter(t=>norm(t.name)==='进行中'),hitl=flattenedTags.filter(t=>norm(t.name)==='HITL');
 if(progress.length!==1||(['done','needs_human'].includes(event)&&hitl.length!==1))throw Error('Missing or ambiguous workflow tags');
 if(event==='start')t.addTag(progress[0]);else{if(['done','needs_human'].includes(event)){t.addTag(hitl[0]);t.note=(t.note?t.note+'\\n\\n':'')+(event==='done'?'交付：':'需要你处理：')+reason;}t.removeTag(progress[0]);}

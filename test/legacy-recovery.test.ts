@@ -50,3 +50,12 @@ test('interrupted recovery resumes its own owner commit without replaying OF',as
  assert.ok(await read(f.intent));assert.equal((await read(f.intent.replace('.intent',''))).event,'start');
  assert.equal((await f.call(a)).ofWritten,false);assert.equal(await read(f.intent),null);
 });
+
+test('notification recovery requires released progress and exact receipt without HITL',async t=>{
+ const f=await fixture(t,'notify');
+ const note='human\n\n完成通知：交付：result\nCodex 对话：codex://threads/01a1a4a4-f1bc-7770-9725-10e054be27c7';
+ f.set({...f.before,tags:['AFK','HITL'],note,modified:'after'});assert.equal((await f.call({decision:'inspect'})).canAcceptWritten,false);
+ f.set({...f.before,tags:['AFK'],note,modified:'after'});const i=await f.call({decision:'inspect'});assert.equal(i.canAcceptWritten,true);
+ await f.call({decision:'accept_written',expectedIntent:i.intentToken,reason:'Exact receipt observed'});
+ assert.equal((await read(f.intent.replace('.intent',''))).event,'notify');
+});
